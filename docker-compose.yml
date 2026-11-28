@@ -1,0 +1,23 @@
+services:
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      # Facoltativa: chiave per firmare i login. Se vuota ne viene creata una e salvata nel volume.
+      AUTH_SECRET: ${AUTH_SECRET:-}
+      APP_URL: http://localhost:${WEB_PORT:-8080} # solo per il messaggio di avvio
+    volumes:
+      - leaderboard-data:/data # classifica, utenti e chiave sopravvivono a riavvii e rebuild
+    # nessuna porta pubblicata: il backend è raggiungibile solo da nginx
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  leaderboard-data:

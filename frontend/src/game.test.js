@@ -35,6 +35,14 @@ test('dataset: id univoci, almeno 5 phishing e 5 sicuri, tutti con indizi', () =
   }
 });
 
+test('dataset: almeno 200 messaggi, bilanciati e senza testi duplicati', () => {
+  const phishing = MESSAGES.filter((m) => m.isPhishing).length;
+  assert.ok(MESSAGES.length >= 200, `servono almeno 200 messaggi, ce ne sono ${MESSAGES.length}`);
+  assert.ok(phishing >= 100 && MESSAGES.length - phishing >= 100, 'servono almeno 100 phishing e 100 sicuri');
+  const texts = MESSAGES.map((m) => m.text);
+  assert.equal(new Set(texts).size, texts.length, 'ci sono messaggi con lo stesso testo');
+});
+
 test('punti: 50 base, +10 per ogni risposta di fila, tetto a 100', () => {
   assert.deepEqual([1, 2, 3, 6, 7, 50].map(pointsForStreak), [50, 60, 70, 100, 100, 100]);
 });

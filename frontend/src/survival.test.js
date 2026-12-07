@@ -155,3 +155,25 @@ test('achievement di sopravvivenza: soglie 15 e 30, id univoci, statistiche vecc
   assert.doesNotThrow(() => newlyUnlocked(old, []));
   assert.equal(new Set(ACHIEVEMENTS.map((a) => a.id)).size, ACHIEVEMENTS.length);
 });
+
+test('restart (usato all\'uscita dall\'account) azzera punti, serie, messaggi e ultimo feedback', () => {
+  for (const mode of ['classic', 'survival']) {
+    let g = createGame(mode === 'survival' ? deck() : pickRound(MESSAGES), 1, mode);
+    g = answer(g, right);
+    g = answer(g, right);
+    g = answer(g, wrong); // lascia un feedback da leggere
+    assert.ok(g.score > 0 && g.answered === 3);
+    g = gameReducer({ ...g, awaitingAck: true }, {
+      type: 'restart',
+      mode,
+      cards: mode === 'survival' ? deck() : pickRound(MESSAGES),
+    });
+    assert.equal(g.score, 0);
+    assert.equal(g.streak, 0);
+    assert.equal(g.answered, 0);
+    assert.equal(g.last, null);
+    assert.equal(g.awaitingAck, false);
+    assert.deepEqual(g.goneIds, []);
+    assert.equal(g.lives, mode === 'survival' ? SURVIVAL_LIVES : null);
+  }
+});

@@ -32,12 +32,65 @@ export function shuffle(items, rng = Math.random) {
   return copy;
 }
 
-/** Pesca un round bilanciato (metà phishing, metà sicuri) in ordine casuale. */
+// Un messaggio per id: anche se il dataset avesse un doppione, una carta non può comparire due volte.
+function uniqueMessages(pool) {
+  const seen = new Set();
+  return pool.filter((m) => {
+    if (seen.has(m.id)) return false;
+    seen.add(m.id);
+    return true;
+  });
+}
+
+/**
+ * Pesca un round bilanciato (metà phishing, metà sicuri) in ordine casuale.
+ * Ogni messaggio compare al massimo una volta nel round: si estrae da un mazzo mescolato, mai con reinserimento.
+ */
 export function pickRound(pool, size = ROUND_SIZE, rng = Math.random) {
+  const messages = uniqueMessages(pool);
   const phishingCount = Math.ceil(size / 2);
-  const phishing = shuffle(pool.filter((m) => m.isPhishing), rng).slice(0, phishingCount);
-  const safe = shuffle(pool.filter((m) => !m.isPhishing), rng).slice(0, size - phishingCount);
+  const phishing = shuffle(messages.filter((m) => m.isPhishing), rng).slice(0, phishingCount);
+  const safe = shuffle(messages.filter((m) => !m.isPhishing), rng).slice(0, size - phishingCount);
   return shuffle([...phishing, ...safe], rng);
+}
+
+/**
+ * Sopravvivenza, primo mazzo: tutti i messaggi, ciascuno una volta, in ordine casuale.
+ * Regola del «sacchetto»: una carta già uscita non si ripropone finché non sono uscite tutte le altre.
+ */
+export function pickSurvivalDeck(pool, rng = Math.random) {
+  return shuffle(uniqueMessages(pool), rng);
+}
+
+/** In sopravvivenza una carta appena uscita non può tornare nelle prime RECENT_GAP carte del mazzo successivo. */
+export const RECENT_GAP = 20;
+
+const baseId = (card) => card.baseId ?? card.id;
+
+/**
+ * Sopravvivenza, mazzi successivi: un nuovo «sacchetto» con tutti i messaggi, ciascuno una volta, mescolati.
+ * Si aggiunge quando il precedente sta per finire, quindi una carta può ricomparire solo dopo che sono uscite
+ * tutte le altre. In più, le ultime carte già in coda (`existingCards`) vengono spostate più avanti, così la
+ * stessa carta non torna a distanza ravvicinata al confine tra due mazzi.
+ */
+export function drawSurvivalBatch(pool, existingCards = [], rng = Math.random, gap = RECENT_GAP) {
+  const messages = uniqueMessages(pool);
+  const g = Math.min(gap, Math.max(messages.length - 1, 0));
+  const recent = new Set(g > 0 ? existingCards.slice(-g).map(baseId) : []);
+  const batch = shuffle(messages, rng);
+  const fresh = batch.filter((m) => !recent.has(m.id));
+  const blocked = batch.filter((m) => recent.has(m.id));
+  for (const m of blocked) {
+    const start = Math.min(g, fresh.length);
+    const position = start + Math.floor(rng() * (fresh.length - start + 1));
+    fresh.splice(position, 0, m);
+  }
+  return fresh;
+}
+
+/** True se, dopo la risposta in corso, in sopravvivenza restano poche carte e va aggiunto un nuovo mazzo. */
+export function needsRefill(state) {
+  return state.mode === 'survival' && state.cards.length - (state.answered + 1) < REFILL_THRESHOLD;
 }
 
 /** Un round classico finisce con le carte, una partita a sopravvivenza quando si esauriscono le vite. */
@@ -49,7 +102,8 @@ export function isOver(state) {
  * Altre carte per la sopravvivenza: copie con id nuovo (`baseId` è l'id del messaggio originale).
  * Se la prima uguale all'ultima carta in gioco, la si sposta in fondo per non ripetere subito lo stesso messaggio.
  */
-function refillCards(existing, refill) {
+function refillCards(existing, refillPool) {
+  const refill = uniqueMessages(refillPool);
   const last = existing[existing.length - 1];
   const lastBase = last?.baseId ?? last?.id;
   const batch =
@@ -84,7 +138,7 @@ export function createGame(cards, roundId = 1, mode = 'classic') {
 /**
  * Convenzione di swipe: sinistra = phishing, destra = sicuro.
  * Azioni: answer { id, direction, elapsedMs, refill? } | ack | gone { id } | restart { cards, mode? }
- * In sopravvivenza `refill` è un nuovo mazzo di messaggi, usato solo quando le carte stanno per finire.
+ * In sopravvivenza `refill` è un nuovo mazzo (vedi drawSurvivalBatch), usato solo quando le carte stanno per finire.
  */
 export function gameReducer(state, action) {
   switch (action.type) {
@@ -102,7 +156,7 @@ export function gameReducer(state, action) {
       const lifeLost = survival && !correct; // le vite non si recuperano in nessun caso
       const answered = state.answered + 1;
       const cards =
-        survival && action.refill && state.cards.length - answered < REFILL_THRESHOLD
+        action.refill && needsRefill(state)
           ? [...state.cards, ...refillCards(state.cards, action.refill)]
           : state.cards;
 

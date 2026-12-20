@@ -8,9 +8,9 @@ RUN npm ci --omit=dev
 
 COPY src ./src
 
-# La classifica viene salvata qui: in docker-compose è montato un volume
+# Volume per la chiave di firma (se AUTH_SECRET non è impostata)
 RUN mkdir -p /data && chown node:node /data
-ENV DATA_FILE=/data/leaderboard.json PORT=3000
+ENV PORT=3000 DATA_DIR=/data
 
 USER node
 EXPOSE 3000

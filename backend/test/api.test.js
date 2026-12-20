@@ -414,25 +414,17 @@ test('un utente compare una sola volta e conserva il punteggio migliore', () =>
     assert.equal(board[0].score, 500);
   }));
 
-test('la classifica sopravvive a un riavvio se DATA_FILE è impostato', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'what-a-phish-'));
-  const file = path.join(dir, 'nested', 'leaderboard.json');
-  try {
-    createStore({ file }).submit('Persistente', 999);
-    const reloaded = createStore({ file });
-    assert.equal(reloaded.top(1)[0].username, 'Persistente');
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('la classifica in memoria tiene il miglior punteggio per utente', async () => {
+  const store = createStore({ seed: [] });
+  await store.submit('Persistente', 500);
+  await store.submit('Persistente', 999);
+  await store.submit('Persistente', 100);
+  const top = await store.top(1);
+  assert.equal(top[0].username, 'Persistente');
+  assert.equal(top[0].score, 999);
 });
 
-test('un file di classifica corrotto non blocca l\'avvio', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'what-a-phish-'));
-  const file = path.join(dir, 'leaderboard.json');
-  try {
-    fs.writeFileSync(file, '{rotto');
-    assert.equal(createStore({ file }).top(10).length, 2); // ricade sul seed
-  } finally {
-    fs.rmSync(dir, { recursive: true, force: true });
-  }
+test('senza seed la classifica parte vuota', async () => {
+  const store = createStore({ seed: [] });
+  assert.equal((await store.top(10)).length, 0);
 });

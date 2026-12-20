@@ -11,10 +11,16 @@ docker compose up --build
 # apri http://localhost:8080
 ```
 
-|            | Cosa fa                                                              | Porta        |
+
+| Servizio   | Cosa fa                                                              | Porta        |
 |------------|----------------------------------------------------------------------|--------------|
 | `frontend` | nginx: serve la build di Vite e gira `/api/*` al backend             | 8080 → 80    |
+| `mongo`     | MongoDB 7: utenti, classifiche classic/survival                                      | solo interna |
 | `backend`  | Express: account, classifica globale (`/api/auth/*`, `/api/score`, `/api/leaderboard?mode=…`, `/api/me`) | solo interna |
+
+Classifica e utenti sono salvati su **MongoDB** (servizio `mongo`, volume `mongo-data`).
+La chiave di firma dei login sta nel volume `auth-data` (o in `AUTH_SECRET`).
+Per azzerare tutto (anche gli account): `docker compose down -v`.
 
 
 ## Account e classifica

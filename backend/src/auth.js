@@ -61,13 +61,17 @@ function readToken(token, secret, now = Date.now()) {
  * Mette l'utente in `req.user`.
  */
 function requireAuth({ secret, users }) {
-  return (req, res, next) => {
-    const header = req.get('authorization') || '';
-    const username = readToken(header.startsWith('Bearer ') ? header.slice(7) : '', secret);
-    const user = username && users.get(username);
-    if (!user) return res.status(401).json({ error: 'Accedi per continuare' });
-    req.user = user;
-    next();
+  return async (req, res, next) => {
+    try {
+      const header = req.get('authorization') || '';
+      const username = readToken(header.startsWith('Bearer ') ? header.slice(7) : '', secret);
+      const user = username ? await users.get(username) : null;
+      if (!user) return res.status(401).json({ error: 'Accedi per continuare' });
+      req.user = user;
+      next();
+    } catch (err) {
+      next(err);
+    }
   };
 }
 

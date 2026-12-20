@@ -40,10 +40,14 @@ function createApp(store = createStore(), options = {}) {
   app.get('/api/health', (req, res) => res.json({ status: 'ok' }));
 
   // Ottieni la classifica (già ordinata in modo decrescente)
-  app.get('/api/leaderboard', (req, res) => {
-    const mode = req.query.mode ?? 'classic';
-    if (!MODES.includes(mode)) return res.status(400).json({ error: 'Modalità non valida' });
-    res.json(stores[mode].top(LEADERBOARD_SIZE));
+  app.get('/api/leaderboard', async (req, res, next) => {
+    try {
+      const mode = req.query.mode ?? 'classic';
+      if (!MODES.includes(mode)) return res.status(400).json({ error: 'Modalità non valida' });
+      res.json(await stores[mode].top(LEADERBOARD_SIZE));
+    } catch (err) {
+      next(err);
+    }
   });
 
   // ── Account ────────────────────────────────────────────────────────────
@@ -54,7 +58,7 @@ function createApp(store = createStore(), options = {}) {
       const problem = validateCredentials(username, password);
       if (problem) return res.status(400).json({ error: problem });
       // I nomi già presenti in classifica (dati storici e seed) non hanno un proprietario: restano riservati
-      if (store.find(username) && !users.has(username)) {
+      if ((await store.find(username)) && !(await users.has(username))) {
         return res.status(409).json({ error: 'Username già in uso' });
       }
       const user = await users.create(username, password);
@@ -81,46 +85,58 @@ function createApp(store = createStore(), options = {}) {
 
   // Utente corrente: record, partite e ultimi punteggi salvati nel suo account.
   // `rank` è la posizione in classifica e può mancare se è fuori dalle righe conservate.
-  app.get('/api/me', auth, (req, res) => {
-    const { username } = req.user;
-    const stats = users.stats(username);
-    // il record in classifica può essere più alto di quello dell'account (dati precedenti agli account)
-    const bestOf = (mode, recorded) => {
-      const entry = stores[mode].find(username);
-      return recorded > 0 || entry
-        ? { score: Math.max(recorded, entry?.score ?? 0), rank: entry?.rank ?? null }
-        : null;
-    };
-    res.json({
-      username,
-      best: bestOf('classic', stats.bestScore),
-      bestSurvival: bestOf('survival', stats.bestSurvival),
-      gamesPlayed: stats.gamesPlayed,
-      history: stats.history,
-      progress: users.getProgress(username),
-    });
+  app.get('/api/me', auth, async (req, res, next) => {
+    try {
+      const { username } = req.user;
+      const stats = await users.stats(username);
+      // il record in classifica può essere più alto di quello dell'account (dati precedenti agli account)
+      const bestOf = async (mode, recorded) => {
+        const entry = await stores[mode].find(username);
+        return recorded > 0 || entry
+          ? { score: Math.max(recorded, entry?.score ?? 0), rank: entry?.rank ?? null }
+          : null;
+      };
+      res.json({
+        username,
+        best: await bestOf('classic', stats.bestScore),
+        bestSurvival: await bestOf('survival', stats.bestSurvival),
+        gamesPlayed: stats.gamesPlayed,
+        history: stats.history,
+        progress: await users.getProgress(username),
+      });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Achievement dell'account: il client invia le sue statistiche, il server le unisce a quelle salvate
-  app.put('/api/progress', auth, (req, res) => {
-    const clean = validateProgress(req.body);
-    if (!clean) return res.status(400).json({ error: 'Progressi non validi' });
-    res.json({ progress: users.saveProgress(req.user.username, clean) });
+  app.put('/api/progress', auth, async (req, res, next) => {
+    try {
+      const clean = validateProgress(req.body);
+      if (!clean) return res.status(400).json({ error: 'Progressi non validi' });
+      res.json({ progress: await users.saveProgress(req.user.username, clean) });
+    } catch (err) {
+      next(err);
+    }
   });
 
   // Salva il punteggio dell'utente autenticato: il nome arriva dal token, non dal body
-  app.post('/api/score', auth, (req, res) => {
-    const score = req.body?.score;
-    const mode = req.body?.mode ?? 'classic';
-    if (!MODES.includes(mode)) return res.status(400).json({ error: 'Modalità non valida' });
-    if (!Number.isInteger(score) || score < 0 || score > LIMITS[mode]) {
-      return res
-        .status(400)
-        .json({ error: `Punteggio non valido (intero tra 0 e ${LIMITS[mode]})` });
+  app.post('/api/score', auth, async (req, res, next) => {
+    try {
+      const score = req.body?.score;
+      const mode = req.body?.mode ?? 'classic';
+      if (!MODES.includes(mode)) return res.status(400).json({ error: 'Modalità non valida' });
+      if (!Number.isInteger(score) || score < 0 || score > LIMITS[mode]) {
+        return res
+          .status(400)
+          .json({ error: `Punteggio non valido (intero tra 0 e ${LIMITS[mode]})` });
+      }
+      await users.recordScore(req.user.username, score, mode); // storico nell'account
+      await stores[mode].submit(req.user.username, score); // classifica della modalità (conta il migliore)
+      res.json({ success: true, message: 'Punteggio salvato!' });
+    } catch (err) {
+      next(err);
     }
-    users.recordScore(req.user.username, score, mode); // storico nell'account
-    stores[mode].submit(req.user.username, score); // classifica della modalità (conta il migliore)
-    res.json({ success: true, message: 'Punteggio salvato!' });
   });
 
   // JSON malformato o troppo grande -> 400 invece di uno stack trace

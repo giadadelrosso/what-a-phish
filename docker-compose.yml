@@ -1,13 +1,23 @@
 services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    # nessuna porta pubblicata: raggiungibile solo dalla rete interna Docker
+
   backend:
     build: ./backend
     restart: unless-stopped
     environment:
+      MONGODB_URI: mongodb://mongo:27017/whataphish
       # Facoltativa: chiave per firmare i login. Se vuota ne viene creata una e salvata nel volume.
       AUTH_SECRET: ${AUTH_SECRET:-}
       APP_URL: http://localhost:${WEB_PORT:-8080} # solo per il messaggio di avvio
     volumes:
-      - leaderboard-data:/data # classifica, utenti e chiave sopravvivono a riavvii e rebuild
+      - auth-data:/data # chiave di firma (se AUTH_SECRET non è impostata)
+    depends_on:
+      - mongo
     # nessuna porta pubblicata: il backend è raggiungibile solo da nginx
 
   frontend:
@@ -20,4 +30,5 @@ services:
         condition: service_healthy
 
 volumes:
-  leaderboard-data:
+  mongo-data:
+  auth-data:
